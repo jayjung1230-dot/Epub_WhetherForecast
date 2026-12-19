@@ -18,7 +18,12 @@ class LibraryWatcherService : Service() {
     private lateinit var am: ActivityManager
     private lateinit var pm: PowerManager
     private var lastTriggerTime = 0L
-    private var checkedCurrentReaderSession = false
+    private var readerCheckAttempts = 0
+    private var inReaderOpeningWindow = false
+
+    companion object {
+        private const val MAX_READER_CHECK_ATTEMPTS = 7
+    }
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -26,8 +31,12 @@ class LibraryWatcherService : Service() {
             try {
                 if (isScreenInteractive()) {
                     checkTopActivity()
+                    if (inReaderOpeningWindow) {
+                        nextDelayMs = 700L
+                    }
                 } else {
-                    checkedCurrentReaderSession = false
+                    readerCheckAttempts = 0
+                    inReaderOpeningWindow = false
                     nextDelayMs = 4000L
                 }
             } catch (_: Exception) {
@@ -71,25 +80,32 @@ class LibraryWatcherService : Service() {
             top.className.contains("EPubReaderActivity")
 
         if (!isReader) {
-            checkedCurrentReaderSession = false
+            readerCheckAttempts = 0
+            inReaderOpeningWindow = false
             return
         }
 
-        // Already verified this open EPUB is a normal book — do not spawn su repeatedly while reading.
-        if (checkedCurrentReaderSession) return
+        // After retrying during the book-opening window (~5s), stop su calls for normal reading sessions.
+        if (readerCheckAttempts >= MAX_READER_CHECK_ATTEMPTS) {
+            inReaderOpeningWindow = false
+            return
+        }
 
         val now = System.currentTimeMillis()
         if (now - lastTriggerTime < 2500L) return
 
         if (isWeatherTriggerBookOpen()) {
             lastTriggerTime = now
+            readerCheckAttempts = 0
+            inReaderOpeningWindow = false
             val launch = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra(MainActivity.EXTRA_FROM_LIBRARY, true)
             }
             startActivity(launch)
         } else {
-            checkedCurrentReaderSession = true
+            readerCheckAttempts++
+            inReaderOpeningWindow = readerCheckAttempts < MAX_READER_CHECK_ATTEMPTS
         }
     }
 
@@ -132,9 +148,13 @@ class LibraryWatcherService : Service() {
             "/data/data/com.ridi.paper/files/$uuid/extracted/OEBPS/content.opf"
         )
         var found = false
+        var sawAnyOpf = false
         for (p in paths) {
             try {
-                val (_, content) = SleepScreenManager.runSuWithTimeout("cat '$p' 2>/dev/null", 4000L)
+                val (ok, content) = SleepScreenManager.runSuWithTimeout("cat '$p' 2>/dev/null", 4000L)
+                if (ok && content.isNotBlank()) {
+                    sawAnyOpf = true
+                }
                 if (content.contains("urn:uuid:ridipaper-weather-dashboard-001")) {
                     found = true
                     break
@@ -142,7 +162,9 @@ class LibraryWatcherService : Service() {
             } catch (_: Exception) {
             }
         }
-        uuidTriggerCache[uuid] = found
+        if (found || sawAnyOpf) {
+            uuidTriggerCache[uuid] = found
+        }
         return found
     }
 }
