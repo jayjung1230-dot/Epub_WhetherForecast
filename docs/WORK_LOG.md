@@ -66,3 +66,9 @@
 - `MainActivity.kt` & `util/SleepScreenManager.kt`: 화면 유지 시간 만료 시 `WakeLock`/`FLAG_KEEP_SCREEN_ON` 해제, `/cache/sleep/suspend.jpg` 안정적 복사·동기화 후 `mWakefulness=Awake` 조건부 `input keyevent 26`으로 즉시 절전 진입하도록 수정
 - `assets/books.json` (500권) & `assets/movies.json` (500편): 반복 템플릿 문구를 전면 제거하고 Wikipedia 실제 상세 줄거리(2배 분량)와 실제 평론가·관객 평가(`Reception`/`Critical response`) 한국어 번역으로 전면 교체·확장
 - `ui/DashboardView.kt`: `drawFlowingText`를 도입해 표지/포스터 오른쪽(5줄) + 하단 전체 폭(4줄)으로 이어지는 상세 줄거리와 4줄 실제 평론가·관객 평가 카드 레이아웃 적용
+
+## 11. 하드웨어 한계 대응 안정성 최적화 (2026-12-20)
+- `service/LibraryWatcherService.kt`: 메인 스레드 폴링을 백그라운드 `HandlerThread`로 이전(1.2초 / 화면 꺼짐 4초)하고 일반 EPUB 독서 중 `su` 중복 호출 차단
+- `data/ContentRepository.kt`: `quotes.json`/`books.json`/`movies.json`(2.46 MB)을 `JsonReader` 스트리밍 파싱으로 전환, `fetchBitmap`에 `RGB_565`·`inSampleSize`(최대 600px)·`disconnect()` 적용
+- `MainActivity.kt` & `util/SleepScreenManager.kt`: 대기화면 캡처 `RGB_565` 전환(5.25 MB), 활성 페이지만 네트워크 조회, 교체 비트맵 `recycle()` 및 `onDestroy()` 정리, `tickRunnable` 변경 시에만 `render()` 호출
+- `ui/DashboardView.kt` & `data/RegionStore.kt`: 배터리 상태 IPC 30초 캐싱 및 지역 트리 `SoftReference` 전환 (기기 실측 Dalvik Heap ~4.4 MB / Total PSS ~13.4 MB)

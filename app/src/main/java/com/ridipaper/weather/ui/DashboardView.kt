@@ -946,7 +946,15 @@ class DashboardView(context: Context) : View(context) {
         }
     }
 
+    private var cachedBatteryPct: Int = 100
+    private var cachedBatteryCharging: Boolean = false
+    private var lastBatteryReadMs: Long = 0L
+
     private fun readBatteryInfo(): Pair<Int, Boolean> {
+        val now = System.currentTimeMillis()
+        if (now - lastBatteryReadMs < 30_000L && lastBatteryReadMs > 0L) {
+            return cachedBatteryPct to cachedBatteryCharging
+        }
         return try {
             val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -955,9 +963,12 @@ class DashboardView(context: Context) : View(context) {
             val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 100
             val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 status == BatteryManager.BATTERY_STATUS_FULL
+            cachedBatteryPct = pct
+            cachedBatteryCharging = charging
+            lastBatteryReadMs = now
             pct to charging
         } catch (_: Exception) {
-            100 to false
+            cachedBatteryPct to cachedBatteryCharging
         }
     }
 

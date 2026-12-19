@@ -4,14 +4,15 @@ import android.content.Context
 import com.ridipaper.weather.model.CityPreset
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.lang.ref.SoftReference
 
 object RegionStore {
 
-    private var tree: LinkedHashMap<String, LinkedHashMap<String, MutableList<CityPreset>>>? = null
+    private var treeRef: SoftReference<LinkedHashMap<String, LinkedHashMap<String, MutableList<CityPreset>>>>? = null
 
     @Synchronized
     private fun ensureLoaded(context: Context): LinkedHashMap<String, LinkedHashMap<String, MutableList<CityPreset>>> {
-        tree?.let { return it }
+        treeRef?.get()?.let { return it }
         val map = LinkedHashMap<String, LinkedHashMap<String, MutableList<CityPreset>>>()
         try {
             context.assets.open("kr_regions.tsv").use { stream ->
@@ -38,7 +39,7 @@ object RegionStore {
             }
         } catch (_: Exception) {
         }
-        tree = map
+        treeRef = SoftReference(map)
         return map
     }
 

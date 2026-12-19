@@ -100,7 +100,7 @@ object SleepScreenManager {
                 ok = runSu(cmd).first
             }
             ok
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         } finally {
             if (scaled != null && scaled !== rotated && scaled !== viewBitmap) {

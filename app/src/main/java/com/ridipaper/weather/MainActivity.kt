@@ -86,6 +86,8 @@ class MainActivity : Activity(), DashboardView.Listener {
     private var sleepScreenAppliedForSession = false
     private var lastFetchMs: Long = 0L
     private var lastPageChangeMs: Long = System.currentTimeMillis()
+    private var lastRenderedMinute: Long = -1L
+    private var lastRenderedRemainingMin: Int = -1
     private var isFetching = false
 
     private val tickRunnable = object : Runnable {
@@ -99,6 +101,7 @@ class MainActivity : Activity(), DashboardView.Listener {
             if (isWifiConnected() && now - lastFetchMs >= refreshMs) {
                 refreshWeather(force = false)
             }
+            var pageChanged = false
             val pageCount = enabledPages().size
             if (settings.pageAutoRotateMinutes > 0 &&
                 pageCount > 1 &&
@@ -106,8 +109,15 @@ class MainActivity : Activity(), DashboardView.Listener {
             ) {
                 currentPage = (currentPage + 1) % pageCount
                 lastPageChangeMs = now
+                pageChanged = true
             }
-            render()
+            val curMinute = now / 60_000L
+            val curRemMin = remainingMinutes()
+            if (pageChanged || curMinute != lastRenderedMinute || curRemMin != lastRenderedRemainingMin) {
+                lastRenderedMinute = curMinute
+                lastRenderedRemainingMin = curRemMin
+                render()
+            }
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -139,6 +149,16 @@ class MainActivity : Activity(), DashboardView.Listener {
         handler.removeCallbacks(tickRunnable)
         releaseKeepScreenOn()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tickRunnable)
+        releaseKeepScreenOn()
+        bookBitmap?.let { if (!it.isRecycled) it.recycle() }
+        movieBitmap?.let { if (!it.isRecycled) it.recycle() }
+        bookBitmap = null
+        movieBitmap = null
+        super.onDestroy()
     }
 
     override fun onBackPressed() {
@@ -198,7 +218,7 @@ class MainActivity : Activity(), DashboardView.Listener {
                 val bmp = Bitmap.createBitmap(
                     dashboardView.width,
                     dashboardView.height,
-                    Bitmap.Config.ARGB_8888
+                    Bitmap.Config.RGB_565
                 )
                 val canvas = Canvas(bmp)
                 dashboardView.draw(canvas)
@@ -207,7 +227,7 @@ class MainActivity : Activity(), DashboardView.Listener {
                     try {
                         SleepScreenManager.applyDashboardSleepScreen(appCtx, bmp)
                     } finally {
-                        bmp.recycle()
+                        if (!bmp.isRecycled) bmp.recycle()
                     }
                     try {
                         Thread.sleep(250L)
@@ -215,7 +235,7 @@ class MainActivity : Activity(), DashboardView.Listener {
                     }
                     SleepScreenManager.goToSleepNow()
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 thread { SleepScreenManager.goToSleepNow() }
             }
         } else {
@@ -311,25 +331,29 @@ class MainActivity : Activity(), DashboardView.Listener {
             val newsCountry = fetchedWeather?.countryCode ?: fallbackCountry
 
             val appCtx = applicationContext
-            val fetchedQuotes = try {
-                ContentRepository.fetchQuotes(appCtx, snapshot.language)
-            } catch (_: Exception) {
-                null
-            }
+            val fetchedQuotes = if (snapshot.showQuotesPage) {
+                try {
+                    ContentRepository.fetchQuotes(appCtx, snapshot.language)
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
 
-            val fetchedNews = try {
-                ContentRepository.fetchNews(newsCountry, snapshot.language)
-            } catch (_: Exception) {
-                null
-            }
+            val fetchedNews = if (snapshot.showNewsPage) {
+                try {
+                    ContentRepository.fetchNews(newsCountry, snapshot.language)
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
 
-            val fetchedBook = ContentRepository.fetchBook(appCtx)
-            val fetchedBookBmp = ContentRepository.fetchBitmap(fetchedBook.coverUrl)
-            val fetchedMovie = ContentRepository.fetchMovie(appCtx)
-            val fetchedMovieBmp = ContentRepository.fetchBitmap(fetchedMovie.posterUrl)
-            val fetchedEconomy = ContentRepository.fetchEconomyIndicators()
-            val fetchedEnglish = ContentRepository.fetchEnglishStudy()
-            val fetchedHistory = ContentRepository.fetchHistoryToday(snapshot.language)
+            val fetchedBook = if (snapshot.showBookPage) ContentRepository.fetchBook(appCtx) else null
+            val fetchedBookBmp = if (fetchedBook != null) ContentRepository.fetchBitmap(fetchedBook.coverUrl) else null
+            val fetchedMovie = if (snapshot.showMoviePage) ContentRepository.fetchMovie(appCtx) else null
+            val fetchedMovieBmp = if (fetchedMovie != null) ContentRepository.fetchBitmap(fetchedMovie.posterUrl) else null
+            val fetchedEconomy = if (snapshot.showEconomyPage) ContentRepository.fetchEconomyIndicators() else emptyList()
+            val fetchedEnglish = if (snapshot.showEnglishPage) ContentRepository.fetchEnglishStudy() else null
+            val fetchedHistory = if (snapshot.showHistoryPage) ContentRepository.fetchHistoryToday(snapshot.language) else null
 
             handler.post {
                 isFetching = false
@@ -344,21 +368,37 @@ class MainActivity : Activity(), DashboardView.Listener {
                 if (fetchedNews != null && fetchedNews.isNotEmpty()) {
                     newsList = fetchedNews
                 }
-                bookItem = fetchedBook
-                bookBitmap = fetchedBookBmp
-                movieItem = fetchedMovie
-                movieBitmap = fetchedMovieBmp
+                val oldBookBmp = if (fetchedBook != null) bookBitmap else null
+                if (fetchedBook != null) {
+                    bookItem = fetchedBook
+                    bookBitmap = fetchedBookBmp
+                }
+                val oldMovieBmp = if (fetchedMovie != null) movieBitmap else null
+                if (fetchedMovie != null) {
+                    movieItem = fetchedMovie
+                    movieBitmap = fetchedMovieBmp
+                }
                 if (fetchedEconomy.isNotEmpty()) {
                     economyList = fetchedEconomy
                 }
-                englishItem = fetchedEnglish
-                historyData = fetchedHistory
+                if (fetchedEnglish != null) {
+                    englishItem = fetchedEnglish
+                }
+                if (fetchedHistory != null) {
+                    historyData = fetchedHistory
+                }
                 if (weatherErr != null && fetchedWeather == null) {
                     val errPrefix = if (snapshot.language == "en") "Update failed: " else "갱신 실패: "
                     val errFallback = if (snapshot.language == "en") "Network error" else "네트워크 오류"
                     render(errPrefix + (weatherErr.message ?: errFallback))
                 } else {
                     render()
+                }
+                if (oldBookBmp != null && oldBookBmp !== bookBitmap && !oldBookBmp.isRecycled) {
+                    oldBookBmp.recycle()
+                }
+                if (oldMovieBmp != null && oldMovieBmp !== movieBitmap && !oldMovieBmp.isRecycled) {
+                    oldMovieBmp.recycle()
                 }
             }
         }

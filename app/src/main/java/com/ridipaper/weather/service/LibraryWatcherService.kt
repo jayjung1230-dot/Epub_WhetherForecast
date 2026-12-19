@@ -5,8 +5,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
 import android.os.PowerManager
 import com.ridipaper.weather.MainActivity
 import java.io.BufferedReader
@@ -14,20 +14,26 @@ import java.io.InputStreamReader
 
 class LibraryWatcherService : Service() {
 
-    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var workerThread: HandlerThread
+    private lateinit var workerHandler: Handler
     private lateinit var am: ActivityManager
     private lateinit var pm: PowerManager
     private var lastTriggerTime = 0L
+    private var checkedCurrentReaderSession = false
 
     private val pollRunnable = object : Runnable {
         override fun run() {
+            var nextDelayMs = 1200L
             try {
                 if (isScreenInteractive()) {
                     checkTopActivity()
+                } else {
+                    checkedCurrentReaderSession = false
+                    nextDelayMs = 4000L
                 }
             } catch (_: Exception) {
             }
-            handler.postDelayed(this, 450L)
+            workerHandler.postDelayed(this, nextDelayMs)
         }
     }
 
@@ -35,7 +41,11 @@ class LibraryWatcherService : Service() {
         super.onCreate()
         am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        handler.post(pollRunnable)
+        workerThread = HandlerThread("LibraryWatcherThread", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply {
+            start()
+        }
+        workerHandler = Handler(workerThread.looper)
+        workerHandler.post(pollRunnable)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -43,7 +53,8 @@ class LibraryWatcherService : Service() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(pollRunnable)
+        workerHandler.removeCallbacks(pollRunnable)
+        workerThread.quitSafely()
         super.onDestroy()
     }
 
@@ -57,19 +68,29 @@ class LibraryWatcherService : Service() {
         val tasks = am.getRunningTasks(1)
         if (tasks.isNullOrEmpty()) return
         val top = tasks[0].topActivity ?: return
-        if (top.packageName == "com.ridi.paper" &&
+        val isReader = top.packageName == "com.ridi.paper" &&
             top.className.contains("EPubReaderActivity")
-        ) {
-            val now = System.currentTimeMillis()
-            if (now - lastTriggerTime < 2500L) return
-            if (isWeatherTriggerBookOpen()) {
-                lastTriggerTime = now
-                val launch = Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra(MainActivity.EXTRA_FROM_LIBRARY, true)
-                }
-                startActivity(launch)
+
+        if (!isReader) {
+            checkedCurrentReaderSession = false
+            return
+        }
+
+        // Already verified this open EPUB is a normal book — do not spawn su repeatedly while reading.
+        if (checkedCurrentReaderSession) return
+
+        val now = System.currentTimeMillis()
+        if (now - lastTriggerTime < 2500L) return
+
+        if (isWeatherTriggerBookOpen()) {
+            lastTriggerTime = now
+            val launch = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_FROM_LIBRARY, true)
             }
+            startActivity(launch)
+        } else {
+            checkedCurrentReaderSession = true
         }
     }
 

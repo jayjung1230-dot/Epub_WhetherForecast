@@ -3,6 +3,8 @@ package com.ridipaper.weather.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.JsonReader
+import java.io.InputStreamReader
 import com.ridipaper.weather.model.BookItem
 import com.ridipaper.weather.model.EconomyIndicator
 import com.ridipaper.weather.model.EnglishStudyItem
@@ -298,129 +300,129 @@ object ContentRepository {
     private const val ROTATION_PREFS = "content_rotation_prefs"
 
     @Volatile
-    private var cachedQuotes: List<QuoteItem>? = null
+    private var quotesAssetCount: Int = -1
 
     @Volatile
-    private var cachedBooks: List<BookItem>? = null
+    private var booksAssetCount: Int = -1
 
     @Volatile
-    private var cachedMovies: List<MovieItem>? = null
+    private var moviesAssetCount: Int = -1
 
-    private fun loadQuotesPool(context: Context?): List<QuoteItem> {
-        cachedQuotes?.let { return it }
-        if (context == null) return CURATED_QUOTES
+    private fun countJsonArrayAsset(context: Context, assetName: String): Int {
         return try {
-            val json = context.assets.open("quotes.json").bufferedReader().use { it.readText() }
-            val arr = JSONArray(json)
-            val list = ArrayList<QuoteItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    QuoteItem(
-                        textKo = o.optString("textKo"),
-                        textEn = o.optString("textEn"),
-                        author = o.optString("author"),
-                        authorEn = o.optString("authorEn"),
-                        tag = o.optString("tag"),
-                        categoryKo = o.optString("categoryKo"),
-                        categoryEn = o.optString("categoryEn"),
-                        backgroundKo = o.optString("backgroundKo"),
-                        backgroundEn = o.optString("backgroundEn"),
-                        interpretationKo = o.optString("interpretationKo"),
-                        interpretationEn = o.optString("interpretationEn")
-                    )
-                )
+            context.assets.open(assetName).use { stream ->
+                JsonReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                    var count = 0
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        reader.skipValue()
+                        count++
+                    }
+                    reader.endArray()
+                    count
+                }
             }
-            if (list.isNotEmpty()) {
-                cachedQuotes = list
-                list
-            } else CURATED_QUOTES
         } catch (_: Exception) {
-            CURATED_QUOTES
+            0
         }
     }
 
-    private fun loadBooksPool(context: Context?): List<BookItem> {
-        cachedBooks?.let { return it }
-        if (context == null) return CURATED_BOOKS
-        return try {
-            val json = context.assets.open("books.json").bufferedReader().use { it.readText() }
-            val arr = JSONArray(json)
-            val list = ArrayList<BookItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    BookItem(
-                        titleKo = o.optString("titleKo"),
-                        titleEn = o.optString("titleEn"),
-                        authorKo = o.optString("authorKo"),
-                        authorEn = o.optString("authorEn"),
-                        publisherYear = o.optString("publisherYear"),
-                        genreKo = o.optString("genreKo"),
-                        genreEn = o.optString("genreEn"),
-                        rating = o.optString("rating"),
-                        pagesTimeKo = o.optString("pagesTimeKo"),
-                        pagesTimeEn = o.optString("pagesTimeEn"),
-                        summaryKo = o.optString("summaryKo"),
-                        summaryEn = o.optString("summaryEn"),
-                        quoteKo = o.optString("quoteKo"),
-                        quoteEn = o.optString("quoteEn"),
-                        keywordsKo = o.optString("keywordsKo"),
-                        keywordsEn = o.optString("keywordsEn"),
-                        coverUrl = o.optString("coverUrl")
-                    )
-                )
+    private fun readStringMap(reader: JsonReader): Map<String, String> {
+        val map = HashMap<String, String>(20)
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            if (reader.peek() == android.util.JsonToken.STRING) {
+                map[key] = reader.nextString()
+            } else {
+                reader.skipValue()
             }
-            if (list.isNotEmpty()) {
-                cachedBooks = list
-                list
-            } else CURATED_BOOKS
+        }
+        reader.endObject()
+        return map
+    }
+
+    private fun readAssetItemsAt(context: Context, assetName: String, targets: Set<Int>): Map<Int, Map<String, String>> {
+        val result = HashMap<Int, Map<String, String>>(targets.size)
+        if (targets.isEmpty()) return result
+        val maxTarget = targets.maxOrNull() ?: return result
+        return try {
+            context.assets.open(assetName).use { stream ->
+                JsonReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                    var idx = 0
+                    reader.beginArray()
+                    while (reader.hasNext() && idx <= maxTarget) {
+                        if (idx in targets) {
+                            result[idx] = readStringMap(reader)
+                            if (result.size == targets.size) break
+                        } else {
+                            reader.skipValue()
+                        }
+                        idx++
+                    }
+                    result
+                }
+            }
         } catch (_: Exception) {
-            CURATED_BOOKS
+            result
         }
     }
 
-    private fun loadMoviesPool(context: Context?): List<MovieItem> {
-        cachedMovies?.let { return it }
-        if (context == null) return CURATED_MOVIES
-        return try {
-            val json = context.assets.open("movies.json").bufferedReader().use { it.readText() }
-            val arr = JSONArray(json)
-            val list = ArrayList<MovieItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    MovieItem(
-                        titleKo = o.optString("titleKo"),
-                        titleEn = o.optString("titleEn"),
-                        originalTitleYear = o.optString("originalTitleYear"),
-                        directorKo = o.optString("directorKo"),
-                        directorEn = o.optString("directorEn"),
-                        genreKo = o.optString("genreKo"),
-                        genreEn = o.optString("genreEn"),
-                        rating = o.optString("rating"),
-                        runtimeRatingKo = o.optString("runtimeRatingKo"),
-                        runtimeRatingEn = o.optString("runtimeRatingEn"),
-                        synopsisKo = o.optString("synopsisKo"),
-                        synopsisEn = o.optString("synopsisEn"),
-                        highlightKo = o.optString("highlightKo"),
-                        highlightEn = o.optString("highlightEn"),
-                        castOttKo = o.optString("castOttKo"),
-                        castOttEn = o.optString("castOttEn"),
-                        posterTitleTop = o.optString("posterTitleTop"),
-                        posterTitleBottom = o.optString("posterTitleBottom"),
-                        posterUrl = o.optString("posterUrl")
-                    )
-                )
-            }
-            if (list.isNotEmpty()) {
-                cachedMovies = list
-                list
-            } else CURATED_MOVIES
-        } catch (_: Exception) {
-            CURATED_MOVIES
-        }
-    }
+    private fun mapToQuote(o: Map<String, String>): QuoteItem = QuoteItem(
+        textKo = o["textKo"].orEmpty(),
+        textEn = o["textEn"].orEmpty(),
+        author = o["author"].orEmpty(),
+        authorEn = o["authorEn"].orEmpty(),
+        tag = o["tag"].orEmpty(),
+        categoryKo = o["categoryKo"].orEmpty(),
+        categoryEn = o["categoryEn"].orEmpty(),
+        backgroundKo = o["backgroundKo"].orEmpty(),
+        backgroundEn = o["backgroundEn"].orEmpty(),
+        interpretationKo = o["interpretationKo"].orEmpty(),
+        interpretationEn = o["interpretationEn"].orEmpty()
+    )
+
+    private fun mapToBook(o: Map<String, String>): BookItem = BookItem(
+        titleKo = o["titleKo"].orEmpty(),
+        titleEn = o["titleEn"].orEmpty(),
+        authorKo = o["authorKo"].orEmpty(),
+        authorEn = o["authorEn"].orEmpty(),
+        publisherYear = o["publisherYear"].orEmpty(),
+        genreKo = o["genreKo"].orEmpty(),
+        genreEn = o["genreEn"].orEmpty(),
+        rating = o["rating"].orEmpty(),
+        pagesTimeKo = o["pagesTimeKo"].orEmpty(),
+        pagesTimeEn = o["pagesTimeEn"].orEmpty(),
+        summaryKo = o["summaryKo"].orEmpty(),
+        summaryEn = o["summaryEn"].orEmpty(),
+        quoteKo = o["quoteKo"].orEmpty(),
+        quoteEn = o["quoteEn"].orEmpty(),
+        keywordsKo = o["keywordsKo"].orEmpty(),
+        keywordsEn = o["keywordsEn"].orEmpty(),
+        coverUrl = o["coverUrl"].orEmpty()
+    )
+
+    private fun mapToMovie(o: Map<String, String>): MovieItem = MovieItem(
+        titleKo = o["titleKo"].orEmpty(),
+        titleEn = o["titleEn"].orEmpty(),
+        originalTitleYear = o["originalTitleYear"].orEmpty(),
+        directorKo = o["directorKo"].orEmpty(),
+        directorEn = o["directorEn"].orEmpty(),
+        genreKo = o["genreKo"].orEmpty(),
+        genreEn = o["genreEn"].orEmpty(),
+        rating = o["rating"].orEmpty(),
+        runtimeRatingKo = o["runtimeRatingKo"].orEmpty(),
+        runtimeRatingEn = o["runtimeRatingEn"].orEmpty(),
+        synopsisKo = o["synopsisKo"].orEmpty(),
+        synopsisEn = o["synopsisEn"].orEmpty(),
+        highlightKo = o["highlightKo"].orEmpty(),
+        highlightEn = o["highlightEn"].orEmpty(),
+        castOttKo = o["castOttKo"].orEmpty(),
+        castOttEn = o["castOttEn"].orEmpty(),
+        posterTitleTop = o["posterTitleTop"].orEmpty(),
+        posterTitleBottom = o["posterTitleBottom"].orEmpty(),
+        posterUrl = o["posterUrl"].orEmpty()
+    )
 
     @Synchronized
     private fun nextRotatedIndex(context: Context?, key: String, size: Int): Int {
@@ -461,10 +463,24 @@ object ContentRepository {
     }
 
     fun fetchQuotes(context: Context? = null, language: String = "ko"): Pair<QuoteItem, QuoteItem> {
-        val pool = loadQuotesPool(context)
-        val i1 = nextRotatedIndex(context, "quotes", pool.size)
-        val i2 = nextRotatedIndex(context, "quotes", pool.size)
-        return pool[i1] to pool[if (i2 != i1 || pool.size == 1) i2 else (i1 + 1) % pool.size]
+        if (context != null) {
+            if (quotesAssetCount < 0) {
+                quotesAssetCount = countJsonArrayAsset(context, "quotes.json")
+            }
+            val size = quotesAssetCount
+            if (size >= 2) {
+                val i1 = nextRotatedIndex(context, "quotes", size)
+                var i2 = nextRotatedIndex(context, "quotes", size)
+                if (i2 == i1) i2 = (i1 + 1) % size
+                val items = readAssetItemsAt(context, "quotes.json", setOf(i1, i2))
+                val q1 = items[i1]?.let { mapToQuote(it) }
+                val q2 = items[i2]?.let { mapToQuote(it) }
+                if (q1 != null && q2 != null) return q1 to q2
+            }
+        }
+        val i1 = Random.nextInt(CURATED_QUOTES.size)
+        val i2 = (i1 + 1 + Random.nextInt(CURATED_QUOTES.size - 1)) % CURATED_QUOTES.size
+        return CURATED_QUOTES[i1] to CURATED_QUOTES[i2]
     }
 
     private val EN_NATIVE_NEWS_COUNTRIES = setOf(
@@ -862,19 +878,40 @@ object ContentRepository {
     )
 
     fun fetchBook(context: Context? = null): BookItem {
-        val pool = loadBooksPool(context)
-        return pool[nextRotatedIndex(context, "books", pool.size)]
+        if (context != null) {
+            if (booksAssetCount < 0) {
+                booksAssetCount = countJsonArrayAsset(context, "books.json")
+            }
+            val size = booksAssetCount
+            if (size > 0) {
+                val idx = nextRotatedIndex(context, "books", size)
+                val item = readAssetItemsAt(context, "books.json", setOf(idx))[idx]
+                if (item != null) return mapToBook(item)
+            }
+        }
+        return CURATED_BOOKS[Random.nextInt(CURATED_BOOKS.size)]
     }
 
     fun fetchMovie(context: Context? = null): MovieItem {
-        val pool = loadMoviesPool(context)
-        return pool[nextRotatedIndex(context, "movies", pool.size)]
+        if (context != null) {
+            if (moviesAssetCount < 0) {
+                moviesAssetCount = countJsonArrayAsset(context, "movies.json")
+            }
+            val size = moviesAssetCount
+            if (size > 0) {
+                val idx = nextRotatedIndex(context, "movies", size)
+                val item = readAssetItemsAt(context, "movies.json", setOf(idx))[idx]
+                if (item != null) return mapToMovie(item)
+            }
+        }
+        return CURATED_MOVIES[Random.nextInt(CURATED_MOVIES.size)]
     }
 
     fun fetchBitmap(urlStr: String, redirectsLeft: Int = 3): Bitmap? {
         if (urlStr.isBlank()) return null
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 if (this is javax.net.ssl.HttpsURLConnection) {
                     sslSocketFactory = WeatherRepository.tlsSocketFactory
                 }
@@ -887,14 +924,33 @@ object ContentRepository {
             if (code in listOf(301, 302, 303, 307, 308) && redirectsLeft > 0) {
                 val loc = conn.getHeaderField("Location")
                 if (!loc.isNullOrBlank()) {
+                    conn.disconnect()
+                    conn = null
                     return fetchBitmap(loc, redirectsLeft - 1)
                 }
             }
             if (code in 200..299) {
-                conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.isEmpty() || bytes.size > 2_500_000) return null
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+                var sample = 1
+                while (boundsOpts.outWidth / sample > 600 || boundsOpts.outHeight / sample > 600) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
             } else null
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Exception) {
+            }
         }
     }
 
