@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Manages backing up the Ridibooks Paper Pro's original sleep screen,
@@ -21,16 +23,39 @@ object SleepScreenManager {
     private const val EPD_PORTRAIT_W = 1404
     private const val EPD_PORTRAIT_H = 1872
 
-    private fun runSu(command: String): Pair<Boolean, String> {
+    private val suWatchdog = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "SuWatchdog").apply { isDaemon = true }
+    }
+
+    fun runSuWithTimeout(command: String, timeoutMs: Long = 5000L): Pair<Boolean, String> {
+        var proc: Process? = null
+        var killer: java.util.concurrent.ScheduledFuture<*>? = null
         return try {
-            val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-            val out = proc.inputStream.bufferedReader().readText().trim()
-            val code = proc.waitFor()
+            proc = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val p = proc
+            killer = suWatchdog.schedule({
+                try {
+                    p.destroy()
+                } catch (_: Exception) {
+                }
+            }, timeoutMs, TimeUnit.MILLISECONDS)
+            val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
+            val code = p.waitFor()
             (code == 0) to out
         } catch (_: Exception) {
             false to ""
+        } finally {
+            killer?.cancel(false)
+            try {
+                proc?.destroy()
+            } catch (_: Exception) {
+            }
         }
     }
+
+    private fun runSu(command: String): Pair<Boolean, String> = runSuWithTimeout(command, 5000L)
 
     @Synchronized
     fun backupOriginalIfNeeded(context: Context): Boolean {

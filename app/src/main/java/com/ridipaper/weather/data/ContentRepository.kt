@@ -441,6 +441,7 @@ object ContentRepository {
         var pos = prefs.getInt(posKey, 0)
         val lastIdx = prefs.getInt(lastKey, -1)
 
+        var reshuffled = false
         if (order.size != size || pos >= order.size) {
             val fresh = (0 until size).toMutableList().apply { shuffle() }
             if (fresh.size > 1 && fresh[0] == lastIdx) {
@@ -451,14 +452,17 @@ object ContentRepository {
             }
             order = fresh
             pos = 0
+            reshuffled = true
         }
 
         val chosen = order[pos]
-        prefs.edit()
-            .putString(orderKey, order.joinToString(","))
+        val editor = prefs.edit()
             .putInt(posKey, pos + 1)
             .putInt(lastKey, chosen)
-            .apply()
+        if (reshuffled) {
+            editor.putString(orderKey, order.joinToString(","))
+        }
+        editor.apply()
         return chosen
     }
 

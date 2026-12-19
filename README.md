@@ -26,8 +26,12 @@
   - **언어 설정 (`한국어` / `English`)** 및 날씨 지역 연동 국가별 뉴스 피드
   - 업데이트 주기(`30분`~`6시간`), **하단 페이지 자동 전환(`사용 안 함` / `1분` / `3분` / `5분` / `10분`)**
   - 화면 유지 타이머(**`5분`, `30분`, `1~12시간`**), **10% 단위 디스플레이 밝기 조절**
-  - **유지시간 만료 시 대기화면 적용 (ON/OFF)**: ON 시 기존 시스템 대기화면(`/cache/sleep/suspend.jpg` 및 시스템 설정)을 백업한 뒤 유지시간 만료 시 마지막 대시보드 화면을 대기화면으로 적용하고, OFF 시 원래 시스템 대기화면으로 복원
-  - E-Ink 고대비 라운드 사각형 ON/OFF 토글 스위치 적용
+  - **유지시간 만료 시 대기화면 적용 (ON/OFF)**: ON 시 기존 시스템 대기화면(`/cache/sleep/suspend.jpg` 및 시스템 설정)을 백업한 뒤 유지시간 만료 시 마지막 대시보드 화면을 대기화면으로 적용하고 즉시 절전 진입, OFF 시 원래 시스템 대기화면으로 복원
+  - E-Ink 고대비 라운드 사각형 ON/OFF 토글 스위치 및 앱 종료 시 원래 시스템 밝기 자동 복원
+- **저사양 E-Ink 하드웨어 안정성 최적화**:
+  - `JsonReader` 스트리밍 파싱(명언·책·영화 총 1,500건 메모리 상주 제거) 및 `RGB_565` 다운샘플링·비트맵 즉시 해제 (기기 실측 Dalvik Heap ~4.4 MB / Total PSS ~13.4 MB)
+  - `LibraryWatcherService` 백그라운드 `HandlerThread`화 및 일반 독서 중 `su` 중복 호출 차단 + `su` 4~5초 타임아웃 워치독 적용
+  - 3-스레드 고정 풀 병렬 네트워크 갱신, 활성 페이지만 조회, 절전 진입 세션 경합 및 액티비티 종료 후 콜백 누수 방어
 
 ## 문서 및 샘플
 - **초보자용 단계별 설치 가이드 (ADB/USB):** [docs/INSTALL_GUIDE.md](docs/INSTALL_GUIDE.md)
@@ -48,7 +52,8 @@
 
 ## 확인된 타겟 기기 정보 (ADB 실측)
 - **ADB 시리얼 / 모델:** `PP1A1HA178296` (`product:RBPP1`, `model:PAPER_PRO`, `device:PAPER_PRO`)
-- **OS:** Android `4.4.2` (SDK `19`, `KOT49H`, `armeabi-v7a`)
+- **OS:** Android `4.4.2` (SDK `19`, `KOT49H`, `armeabi-v7a`, Dalvik `heapgrowthlimit 128m`)
+- **CPU / RAM:** `Freescale i.MX 6SoloLite` 싱글코어 ARMv7 Cortex-A9 / RAM `1 GB` (`991,972 kB`, Swap 없음)
 - **디스플레이:** `1404 × 1872`, `density 320` (`213.0 x 213.0 dpi`, E-Ink)
 - **저장공간:** `/data` (`6.3G` 중 `3.9G` 여유), `/sdcard` -> `/storage/emulated/legacy`
 - **커스텀/루트 상태:** `PaperProKitchen` 적용됨 (`/system/xbin/su`, SuperSU v2.79, `win.limerainne.itoast`, `kor.superuser.config`, `com.halbae87.koreanbasicime`)

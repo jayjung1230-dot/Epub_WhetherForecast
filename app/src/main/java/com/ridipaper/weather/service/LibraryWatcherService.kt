@@ -9,8 +9,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import com.ridipaper.weather.MainActivity
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import com.ridipaper.weather.util.SleepScreenManager
 
 class LibraryWatcherService : Service() {
 
@@ -105,25 +104,19 @@ class LibraryWatcherService : Service() {
     private fun isWeatherTriggerBookOpen(): Boolean {
         val pid = findRidiPid() ?: return false
         return try {
-            val proc = Runtime.getRuntime().exec(
-                arrayOf("su", "-c", "ls -l /proc/$pid/fd 2>/dev/null")
-            )
+            val (ok, output) = SleepScreenManager.runSuWithTimeout("ls -l /proc/$pid/fd 2>/dev/null", 4000L)
+            if (!ok && output.isEmpty()) return false
             val openUuids = HashSet<String>()
             var directMatch = false
-            BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                var line = reader.readLine()
-                while (line != null) {
-                    if (line.contains("weather_dashboard_trigger", ignoreCase = true)) {
-                        directMatch = true
-                    }
-                    val match = uuidRegex.find(line)
-                    if (match != null) {
-                        openUuids.add(match.groupValues[1])
-                    }
-                    line = reader.readLine()
+            for (line in output.lineSequence()) {
+                if (line.contains("weather_dashboard_trigger", ignoreCase = true)) {
+                    directMatch = true
+                }
+                val match = uuidRegex.find(line)
+                if (match != null) {
+                    openUuids.add(match.groupValues[1])
                 }
             }
-            proc.waitFor()
             if (directMatch) return true
             openUuids.any { isTriggerBookUuid(it) }
         } catch (_: Exception) {
@@ -141,11 +134,7 @@ class LibraryWatcherService : Service() {
         var found = false
         for (p in paths) {
             try {
-                val proc = Runtime.getRuntime().exec(
-                    arrayOf("su", "-c", "cat '$p' 2>/dev/null")
-                )
-                val content = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
-                proc.waitFor()
+                val (_, content) = SleepScreenManager.runSuWithTimeout("cat '$p' 2>/dev/null", 4000L)
                 if (content.contains("urn:uuid:ridipaper-weather-dashboard-001")) {
                     found = true
                     break

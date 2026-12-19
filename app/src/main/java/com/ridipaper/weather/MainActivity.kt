@@ -42,6 +42,9 @@ import com.ridipaper.weather.model.WeatherData
 import com.ridipaper.weather.service.LibraryWatcherService
 import com.ridipaper.weather.ui.DashboardView
 import com.ridipaper.weather.util.SleepScreenManager
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class MainActivity : Activity(), DashboardView.Listener {
@@ -82,8 +85,15 @@ class MainActivity : Activity(), DashboardView.Listener {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val netExecutor = Executors.newFixedThreadPool(3)
     private var keepAliveDeadlineMs: Long = 0L
     private var sleepScreenAppliedForSession = false
+    @Volatile
+    private var keepAliveSessionId: Long = 0L
+    @Volatile
+    private var isActivityResumed: Boolean = false
+    private var origSysBrightnessMode: Int? = null
+    private var origSysBrightness: Int? = null
     private var lastFetchMs: Long = 0L
     private var lastPageChangeMs: Long = System.currentTimeMillis()
     private var lastRenderedMinute: Long = -1L
@@ -133,6 +143,7 @@ class MainActivity : Activity(), DashboardView.Listener {
         setContentView(dashboardView)
 
         startService(Intent(this, LibraryWatcherService::class.java))
+        captureOriginalSystemBrightness()
         applyBrightness(settings.brightnessPercent)
         resetKeepScreenOnTimer()
         refreshWeather(force = true)
@@ -140,20 +151,29 @@ class MainActivity : Activity(), DashboardView.Listener {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
+        applyBrightness(settings.brightnessPercent)
         resetKeepScreenOnTimer()
         handler.removeCallbacks(tickRunnable)
         handler.post(tickRunnable)
     }
 
     override fun onPause() {
+        isActivityResumed = false
+        keepAliveSessionId++
         handler.removeCallbacks(tickRunnable)
         releaseKeepScreenOn()
+        restoreOriginalSystemBrightness()
         super.onPause()
     }
 
     override fun onDestroy() {
+        isActivityResumed = false
+        keepAliveSessionId++
         handler.removeCallbacks(tickRunnable)
         releaseKeepScreenOn()
+        restoreOriginalSystemBrightness()
+        netExecutor.shutdownNow()
         bookBitmap?.let { if (!it.isRecycled) it.recycle() }
         movieBitmap?.let { if (!it.isRecycled) it.recycle() }
         bookBitmap = null
@@ -186,6 +206,7 @@ class MainActivity : Activity(), DashboardView.Listener {
     }
 
     private fun resetKeepScreenOnTimer() {
+        keepAliveSessionId++
         sleepScreenAppliedForSession = false
         val durationMs = settings.keepScreenMinutes * 60_000L
         keepAliveDeadlineMs = System.currentTimeMillis() + durationMs
@@ -205,6 +226,7 @@ class MainActivity : Activity(), DashboardView.Listener {
     }
 
     private fun onKeepAliveExpired() {
+        val expiredSession = keepAliveSessionId
         keepAliveDeadlineMs = 0L
         handler.removeCallbacks(tickRunnable)
         releaseKeepScreenOn()
@@ -233,13 +255,23 @@ class MainActivity : Activity(), DashboardView.Listener {
                         Thread.sleep(250L)
                     } catch (_: InterruptedException) {
                     }
-                    SleepScreenManager.goToSleepNow()
+                    if (isActivityResumed && keepAliveSessionId == expiredSession) {
+                        SleepScreenManager.goToSleepNow()
+                    }
                 }
             } catch (_: Throwable) {
-                thread { SleepScreenManager.goToSleepNow() }
+                thread {
+                    if (isActivityResumed && keepAliveSessionId == expiredSession) {
+                        SleepScreenManager.goToSleepNow()
+                    }
+                }
             }
         } else {
-            thread { SleepScreenManager.goToSleepNow() }
+            thread {
+                if (isActivityResumed && keepAliveSessionId == expiredSession) {
+                    SleepScreenManager.goToSleepNow()
+                }
+            }
         }
     }
 
@@ -248,6 +280,27 @@ class MainActivity : Activity(), DashboardView.Listener {
         try {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun captureOriginalSystemBrightness() {
+        if (origSysBrightness != null) return
+        try {
+            origSysBrightnessMode = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
+            origSysBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun restoreOriginalSystemBrightness() {
+        try {
+            origSysBrightnessMode?.let {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, it)
+            }
+            origSysBrightness?.let {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, it)
             }
         } catch (_: Exception) {
         }
@@ -320,6 +373,41 @@ class MainActivity : Activity(), DashboardView.Listener {
         val snapshot = settings
         val fallbackCountry = currentWeather?.countryCode ?: snapshot.manualCountryCode
         thread {
+            val appCtx = applicationContext
+
+            // Run independent network/asset tasks concurrently on a small 3-thread pool
+            val quotesFut = if (snapshot.showQuotesPage) {
+                netExecutor.submit(Callable {
+                    try { ContentRepository.fetchQuotes(appCtx, snapshot.language) } catch (_: Exception) { null }
+                })
+            } else null
+
+            val bookFut = if (snapshot.showBookPage) {
+                netExecutor.submit(Callable {
+                    val bk = ContentRepository.fetchBook(appCtx)
+                    bk to ContentRepository.fetchBitmap(bk.coverUrl)
+                })
+            } else null
+
+            val movieFut = if (snapshot.showMoviePage) {
+                netExecutor.submit(Callable {
+                    val mv = ContentRepository.fetchMovie(appCtx)
+                    mv to ContentRepository.fetchBitmap(mv.posterUrl)
+                })
+            } else null
+
+            val economyFut = if (snapshot.showEconomyPage) {
+                netExecutor.submit(Callable<List<EconomyIndicator>> {
+                    try { ContentRepository.fetchEconomyIndicators() } catch (_: Exception) { emptyList() }
+                })
+            } else null
+
+            val historyFut = if (snapshot.showHistoryPage) {
+                netExecutor.submit(Callable {
+                    try { ContentRepository.fetchHistoryToday(snapshot.language) } catch (_: Exception) { null }
+                })
+            } else null
+
             var weatherErr: Exception? = null
             var fetchedWeather: WeatherData? = null
             try {
@@ -329,16 +417,6 @@ class MainActivity : Activity(), DashboardView.Listener {
             }
 
             val newsCountry = fetchedWeather?.countryCode ?: fallbackCountry
-
-            val appCtx = applicationContext
-            val fetchedQuotes = if (snapshot.showQuotesPage) {
-                try {
-                    ContentRepository.fetchQuotes(appCtx, snapshot.language)
-                } catch (_: Exception) {
-                    null
-                }
-            } else null
-
             val fetchedNews = if (snapshot.showNewsPage) {
                 try {
                     ContentRepository.fetchNews(newsCountry, snapshot.language)
@@ -347,16 +425,25 @@ class MainActivity : Activity(), DashboardView.Listener {
                 }
             } else null
 
-            val fetchedBook = if (snapshot.showBookPage) ContentRepository.fetchBook(appCtx) else null
-            val fetchedBookBmp = if (fetchedBook != null) ContentRepository.fetchBitmap(fetchedBook.coverUrl) else null
-            val fetchedMovie = if (snapshot.showMoviePage) ContentRepository.fetchMovie(appCtx) else null
-            val fetchedMovieBmp = if (fetchedMovie != null) ContentRepository.fetchBitmap(fetchedMovie.posterUrl) else null
-            val fetchedEconomy = if (snapshot.showEconomyPage) ContentRepository.fetchEconomyIndicators() else emptyList()
             val fetchedEnglish = if (snapshot.showEnglishPage) ContentRepository.fetchEnglishStudy() else null
-            val fetchedHistory = if (snapshot.showHistoryPage) ContentRepository.fetchHistoryToday(snapshot.language) else null
+
+            val fetchedQuotes = try { quotesFut?.get(12, TimeUnit.SECONDS) } catch (_: Exception) { null }
+            val bookPair = try { bookFut?.get(12, TimeUnit.SECONDS) } catch (_: Exception) { null }
+            val fetchedBook = bookPair?.first
+            val fetchedBookBmp = bookPair?.second
+            val moviePair = try { movieFut?.get(12, TimeUnit.SECONDS) } catch (_: Exception) { null }
+            val fetchedMovie = moviePair?.first
+            val fetchedMovieBmp = moviePair?.second
+            val fetchedEconomy: List<EconomyIndicator> = try { economyFut?.get(15, TimeUnit.SECONDS) ?: emptyList() } catch (_: Exception) { emptyList() }
+            val fetchedHistory = try { historyFut?.get(12, TimeUnit.SECONDS) } catch (_: Exception) { null }
 
             handler.post {
                 isFetching = false
+                if (isFinishing || isDestroyed) {
+                    fetchedBookBmp?.let { if (!it.isRecycled) it.recycle() }
+                    fetchedMovieBmp?.let { if (!it.isRecycled) it.recycle() }
+                    return@post
+                }
                 if (fetchedWeather != null) {
                     currentWeather = fetchedWeather
                     lastFetchMs = System.currentTimeMillis()
@@ -942,19 +1029,14 @@ class MainActivity : Activity(), DashboardView.Listener {
     }
 
     override fun onCloseClick() {
+        keepAliveSessionId++
         releaseKeepScreenOn()
+        restoreOriginalSystemBrightness()
         thread {
-            var launched = false
-            try {
-                val proc = Runtime.getRuntime().exec(
-                    arrayOf(
-                        "su", "-c",
-                        "am start -n com.ridi.paper/com.ridi.books.viewer.main.activity.MainActivityPaper --activity-clear-top --activity-single-top"
-                    )
-                )
-                launched = (proc.waitFor() == 0)
-            } catch (_: Exception) {
-            }
+            val (launched, _) = SleepScreenManager.runSuWithTimeout(
+                "am start -n com.ridi.paper/com.ridi.books.viewer.main.activity.MainActivityPaper --activity-clear-top --activity-single-top",
+                4000L
+            )
             if (!launched) {
                 try {
                     val launch = packageManager.getLaunchIntentForPackage("com.ridi.paper")

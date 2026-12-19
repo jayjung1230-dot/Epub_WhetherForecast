@@ -72,3 +72,7 @@
 - `data/ContentRepository.kt`: `quotes.json`/`books.json`/`movies.json`(2.46 MB)을 `JsonReader` 스트리밍 파싱으로 전환, `fetchBitmap`에 `RGB_565`·`inSampleSize`(최대 600px)·`disconnect()` 적용
 - `MainActivity.kt` & `util/SleepScreenManager.kt`: 대기화면 캡처 `RGB_565` 전환(5.25 MB), 활성 페이지만 네트워크 조회, 교체 비트맵 `recycle()` 및 `onDestroy()` 정리, `tickRunnable` 변경 시에만 `render()` 호출
 - `ui/DashboardView.kt` & `data/RegionStore.kt`: 배터리 상태 IPC 30초 캐싱 및 지역 트리 `SoftReference` 전환 (기기 실측 Dalvik Heap ~4.4 MB / Total PSS ~13.4 MB)
+- **추가 OS·앱 안정성 보강 (2026-12-20):**
+  - `SleepScreenManager.runSuWithTimeout()` 도입으로 모든 `su` 호출(`SleepScreenManager`, `LibraryWatcherService`, `MainActivity.onCloseClick`)에 4~5초 워치독 타임아웃 적용
+  - `keepAliveSessionId`·`isActivityResumed`로 절전 진입 직전 사용자 조작 경합 차단, `refreshWeather()` 종료 시(`isFinishing || isDestroyed`) 비트맵 누수 방어
+  - `Executors.newFixedThreadPool(3)` 3-스레드 병렬 네트워크 조회, `nextRotatedIndex()` 셔플 시에만 `order` 기록, 원래 OS 시스템 밝기 백업·복원 및 `.gitignore` `__pycache__/` 추가
