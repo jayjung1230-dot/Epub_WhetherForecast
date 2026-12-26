@@ -2,8 +2,13 @@ package com.ridipaper.weather.data
 
 import android.content.Context
 import com.ridipaper.weather.model.CityPreset
+import com.ridipaper.weather.model.DailyItem
 import com.ridipaper.weather.model.DashboardSettings
+import com.ridipaper.weather.model.HourlyItem
+import com.ridipaper.weather.model.WeatherData
 import com.ridipaper.weather.model.WorldClockPreset
+import org.json.JSONArray
+import org.json.JSONObject
 
 import java.util.Locale
 import java.util.TimeZone
@@ -74,6 +79,126 @@ class SettingsStore(context: Context) {
             .putBoolean("show_history_page", settings.showHistoryPage)
             .putBoolean("use_dashboard_as_sleep_screen", settings.useDashboardAsSleepScreen)
             .apply()
+    }
+
+    fun saveLastWeather(data: WeatherData) {
+        try {
+            val root = JSONObject().apply {
+                put("locationName", data.locationName)
+                put("isAutoLocation", data.isAutoLocation)
+                put("countryCode", data.countryCode)
+                put("latitude", data.latitude)
+                put("longitude", data.longitude)
+                put("updatedAtMillis", data.updatedAtMillis)
+                put("sunrise", data.sunrise)
+                put("sunset", data.sunset)
+                put("currentTemp", data.currentTemp)
+                put("apparentTemp", data.apparentTemp)
+                if (data.yesterdayDiff != null) put("yesterdayDiff", data.yesterdayDiff) else put("yesterdayDiff", JSONObject.NULL)
+                put("todayMax", data.todayMax)
+                put("todayMin", data.todayMin)
+                put("precipProb", data.precipProb)
+                put("weatherCode", data.weatherCode)
+                put("humidity", data.humidity)
+                put("windSpeed", data.windSpeed)
+                put("windDirectionDeg", data.windDirectionDeg)
+                if (data.pm10 != null) put("pm10", data.pm10) else put("pm10", JSONObject.NULL)
+                if (data.pm25 != null) put("pm25", data.pm25) else put("pm25", JSONObject.NULL)
+                if (data.uvIndex != null) put("uvIndex", data.uvIndex) else put("uvIndex", JSONObject.NULL)
+
+                val hArr = JSONArray()
+                for (h in data.hourly) {
+                    hArr.put(JSONObject().apply {
+                        put("timeLabel", h.timeLabel)
+                        put("weatherCode", h.weatherCode)
+                        put("temp", h.temp)
+                        put("precipProb", h.precipProb)
+                        put("isCurrent", h.isCurrent)
+                        put("isTomorrow", h.isTomorrow)
+                    })
+                }
+                put("hourly", hArr)
+
+                val dArr = JSONArray()
+                for (d in data.daily) {
+                    dArr.put(JSONObject().apply {
+                        put("dayLabel", d.dayLabel)
+                        put("dateLabel", d.dateLabel)
+                        put("weatherCode", d.weatherCode)
+                        put("precipProb", d.precipProb)
+                        put("tempMin", d.tempMin)
+                        put("tempMax", d.tempMax)
+                    })
+                }
+                put("daily", dArr)
+            }
+            prefs.edit().putString("cached_last_weather", root.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadLastWeather(): WeatherData? {
+        val raw = prefs.getString("cached_last_weather", null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            val hArr = o.optJSONArray("hourly") ?: JSONArray()
+            val hourly = ArrayList<HourlyItem>(hArr.length())
+            for (i in 0 until hArr.length()) {
+                val h = hArr.getJSONObject(i)
+                hourly.add(
+                    HourlyItem(
+                        timeLabel = h.optString("timeLabel"),
+                        weatherCode = h.optInt("weatherCode"),
+                        temp = h.optInt("temp"),
+                        precipProb = h.optInt("precipProb"),
+                        isCurrent = h.optBoolean("isCurrent"),
+                        isTomorrow = h.optBoolean("isTomorrow")
+                    )
+                )
+            }
+            val dArr = o.optJSONArray("daily") ?: JSONArray()
+            val daily = ArrayList<DailyItem>(dArr.length())
+            for (i in 0 until dArr.length()) {
+                val d = dArr.getJSONObject(i)
+                daily.add(
+                    DailyItem(
+                        dayLabel = d.optString("dayLabel"),
+                        dateLabel = d.optString("dateLabel"),
+                        weatherCode = d.optInt("weatherCode"),
+                        precipProb = d.optInt("precipProb"),
+                        tempMin = d.optInt("tempMin"),
+                        tempMax = d.optInt("tempMax")
+                    )
+                )
+            }
+            WeatherData(
+                locationName = o.optString("locationName"),
+                isAutoLocation = o.optBoolean("isAutoLocation"),
+                countryCode = o.optString("countryCode", "KR"),
+                latitude = o.optDouble("latitude", 37.5665),
+                longitude = o.optDouble("longitude", 126.9780),
+                updatedAtMillis = o.optLong("updatedAtMillis", 0L),
+                sunrise = o.optString("sunrise", "--:--"),
+                sunset = o.optString("sunset", "--:--"),
+                currentTemp = o.optDouble("currentTemp", 0.0),
+                apparentTemp = o.optDouble("apparentTemp", 0.0),
+                yesterdayDiff = if (o.isNull("yesterdayDiff")) null else o.optDouble("yesterdayDiff"),
+                todayMax = o.optInt("todayMax", 0),
+                todayMin = o.optInt("todayMin", 0),
+                precipProb = o.optInt("precipProb", 0),
+                weatherCode = o.optInt("weatherCode", 0),
+                humidity = o.optInt("humidity", 0),
+                windSpeed = o.optDouble("windSpeed", 0.0),
+                windDirectionDeg = o.optInt("windDirectionDeg", 0),
+                pm10 = if (o.isNull("pm10")) null else o.optDouble("pm10"),
+                pm25 = if (o.isNull("pm25")) null else o.optDouble("pm25"),
+                uvIndex = if (o.isNull("uvIndex")) null else o.optDouble("uvIndex"),
+                hourly = hourly,
+                daily = daily
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     companion object {

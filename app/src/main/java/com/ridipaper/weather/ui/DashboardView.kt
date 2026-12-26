@@ -547,12 +547,13 @@ class DashboardView(context: Context) : View(context) {
 
                 val displayTime = if (isEn) item.timeLabel.replace("시", ":00") else item.timeLabel
                 if (item.isCurrent) {
-                    val pillRect = RectF(cx - 42f * s, colTop + 8f * s, cx + 42f * s, colTop + 42f * s)
-                    drawCard(canvas, pillRect, 10f * s, Color.rgb(20, 20, 20), 2f * s)
-                    textPaint.color = Color.WHITE
                     textPaint.typeface = Typeface.DEFAULT_BOLD
                     textPaint.textSize = 22f * s
                     val tw = textPaint.measureText(displayTime)
+                    val halfW = maxOf(42f * s, tw / 2f + 12f * s)
+                    val pillRect = RectF(cx - halfW, colTop + 8f * s, cx + halfW, colTop + 42f * s)
+                    drawCard(canvas, pillRect, 10f * s, Color.rgb(20, 20, 20), 2f * s)
+                    textPaint.color = Color.WHITE
                     canvas.drawText(displayTime, cx - tw / 2f, colTop + 33f * s, textPaint)
                 } else {
                     val isMidnightTmr = item.isTomorrow && item.timeLabel.startsWith("00")
@@ -938,8 +939,16 @@ class DashboardView(context: Context) : View(context) {
 
             textPaint.color = Color.rgb(60, 60, 60)
             textPaint.typeface = Typeface.DEFAULT_BOLD
-            textPaint.textSize = 22f * s
-            canvas.drawText("$cityLabel ($diffStr)", wx1 + 16f * s, wcTop + 36f * s, textPaint)
+            val headerStr = "$cityLabel ($diffStr)"
+            val maxHeaderW = wcW - 28f * s
+            var headerSize = 22f * s
+            textPaint.textSize = headerSize
+            val headerW = textPaint.measureText(headerStr)
+            if (headerW > maxHeaderW && headerW > 0f) {
+                headerSize = maxOf(17f * s, headerSize * (maxHeaderW / headerW))
+                textPaint.textSize = headerSize
+            }
+            canvas.drawText(ellipsizeText(headerStr, textPaint, maxHeaderW), wx1 + 14f * s, wcTop + 36f * s, textPaint)
 
             textPaint.color = Color.BLACK
             textPaint.typeface = Typeface.DEFAULT_BOLD
@@ -1702,7 +1711,14 @@ class DashboardView(context: Context) : View(context) {
         textPaint.color = Color.rgb(70, 70, 70)
         textPaint.typeface = Typeface.DEFAULT
         textPaint.textSize = 28f * s
-        canvas.drawText("${item.phonetic}  ·  ${item.partOfSpeech}", padX + 28f * s + wordW + 22f * s, wordCard.top + 74f * s, textPaint)
+        val metaX = padX + 28f * s + wordW + 22f * s
+        val metaMaxW = (wordCard.right - 24f * s - metaX).coerceAtLeast(60f * s)
+        canvas.drawText(
+            ellipsizeText("${item.phonetic}  ·  ${item.partOfSpeech}", textPaint, metaMaxW),
+            metaX,
+            wordCard.top + 74f * s,
+            textPaint
+        )
 
         textPaint.color = Color.BLACK
         textPaint.typeface = Typeface.DEFAULT_BOLD

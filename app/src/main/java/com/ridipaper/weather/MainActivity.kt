@@ -128,7 +128,9 @@ class MainActivity : Activity(), DashboardView.Listener {
                 lastRenderedRemainingMin = curRemMin
                 render()
             }
-            handler.postDelayed(this, TICK_MS)
+            val remMs = keepAliveDeadlineMs - now
+            val nextDelayMs = if (keepAliveDeadlineMs > 0L && remMs in 1L until TICK_MS) remMs else TICK_MS
+            handler.postDelayed(this, nextDelayMs)
         }
     }
 
@@ -136,6 +138,7 @@ class MainActivity : Activity(), DashboardView.Listener {
         super.onCreate(savedInstanceState)
         settingsStore = SettingsStore(this)
         settings = settingsStore.load()
+        currentWeather = settingsStore.loadLastWeather()
 
         dashboardView = DashboardView(this).apply {
             listener = this@MainActivity
@@ -447,6 +450,7 @@ class MainActivity : Activity(), DashboardView.Listener {
                 if (fetchedWeather != null) {
                     currentWeather = fetchedWeather
                     lastFetchMs = System.currentTimeMillis()
+                    settingsStore.saveLastWeather(fetchedWeather)
                 }
                 if (fetchedQuotes != null) {
                     mainQuote = fetchedQuotes.first
