@@ -146,8 +146,6 @@ class MainActivity : Activity(), DashboardView.Listener {
         setContentView(dashboardView)
 
         startService(Intent(this, LibraryWatcherService::class.java))
-        captureOriginalSystemBrightness()
-        applyBrightness(settings.brightnessPercent)
         resetKeepScreenOnTimer()
         refreshWeather(force = true)
     }
@@ -155,6 +153,7 @@ class MainActivity : Activity(), DashboardView.Listener {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        captureOriginalSystemBrightness()
         applyBrightness(settings.brightnessPercent)
         resetKeepScreenOnTimer()
         handler.removeCallbacks(tickRunnable)
@@ -289,7 +288,6 @@ class MainActivity : Activity(), DashboardView.Listener {
     }
 
     private fun captureOriginalSystemBrightness() {
-        if (origSysBrightness != null) return
         try {
             origSysBrightnessMode = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
             origSysBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
@@ -306,6 +304,9 @@ class MainActivity : Activity(), DashboardView.Listener {
                 Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, it)
             }
         } catch (_: Exception) {
+        } finally {
+            origSysBrightnessMode = null
+            origSysBrightness = null
         }
     }
 
