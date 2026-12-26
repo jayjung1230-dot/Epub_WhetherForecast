@@ -1039,7 +1039,7 @@ class MainActivity : Activity(), DashboardView.Listener {
         thread {
             val (launched, _) = SleepScreenManager.runSuWithTimeout(
                 "am start -n com.ridi.paper/com.ridi.books.viewer.main.activity.MainActivityPaper --activity-clear-top --activity-single-top",
-                4000L
+                15_000L
             )
             if (!launched) {
                 try {

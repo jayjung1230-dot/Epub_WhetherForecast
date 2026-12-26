@@ -27,7 +27,7 @@ object SleepScreenManager {
         Thread(r, "SuWatchdog").apply { isDaemon = true }
     }
 
-    fun runSuWithTimeout(command: String, timeoutMs: Long = 5000L): Pair<Boolean, String> {
+    fun runSuWithTimeout(command: String, timeoutMs: Long = 15_000L): Pair<Boolean, String> {
         var proc: Process? = null
         var killer: java.util.concurrent.ScheduledFuture<*>? = null
         return try {
@@ -55,7 +55,7 @@ object SleepScreenManager {
         }
     }
 
-    private fun runSu(command: String): Pair<Boolean, String> = runSuWithTimeout(command, 5000L)
+    private fun runSu(command: String): Pair<Boolean, String> = runSuWithTimeout(command, 15_000L)
 
     @Synchronized
     fun backupOriginalIfNeeded(context: Context): Boolean {

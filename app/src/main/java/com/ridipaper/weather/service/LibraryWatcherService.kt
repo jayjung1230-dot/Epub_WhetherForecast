@@ -120,7 +120,7 @@ class LibraryWatcherService : Service() {
     private fun isWeatherTriggerBookOpen(): Boolean {
         val pid = findRidiPid() ?: return false
         return try {
-            val (ok, output) = SleepScreenManager.runSuWithTimeout("ls -l /proc/$pid/fd 2>/dev/null", 4000L)
+            val (ok, output) = SleepScreenManager.runSuWithTimeout("ls -l /proc/$pid/fd 2>/dev/null", 15_000L)
             if (!ok && output.isEmpty()) return false
             val openUuids = HashSet<String>()
             var directMatch = false
@@ -151,7 +151,7 @@ class LibraryWatcherService : Service() {
         var sawAnyOpf = false
         for (p in paths) {
             try {
-                val (ok, content) = SleepScreenManager.runSuWithTimeout("cat '$p' 2>/dev/null", 4000L)
+                val (ok, content) = SleepScreenManager.runSuWithTimeout("cat '$p' 2>/dev/null", 15_000L)
                 if (ok && content.isNotBlank()) {
                     sawAnyOpf = true
                 }
