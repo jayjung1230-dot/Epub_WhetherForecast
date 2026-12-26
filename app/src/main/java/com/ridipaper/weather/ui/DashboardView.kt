@@ -316,11 +316,20 @@ class DashboardView(context: Context) : View(context) {
         val condW = textPaint.measureText(condText)
         canvas.drawText(condText, m + 150f * s - condW / 2f, heroTop + 275f * s, textPaint)
 
-        textPaint.textSize = 156f * s
-        canvas.drawText(String.format(Locale.US, "%.1f°", data.currentTemp), m + 325f * s, heroTop + 205f * s, textPaint)
-
         // Yesterday comparison + High/Low
-        val rx = m + 740f * s
+        val rx = m + 748f * s
+        val tempStr = String.format(Locale.US, "%.1f°", data.currentTemp)
+        val tempX = m + 305f * s
+        val maxTempW = (rx - 28f * s) - tempX
+        var tempSize = 156f * s
+        textPaint.textSize = tempSize
+        val measuredTempW = textPaint.measureText(tempStr)
+        if (measuredTempW > maxTempW && measuredTempW > 0f) {
+            tempSize *= (maxTempW / measuredTempW)
+            textPaint.textSize = tempSize
+        }
+        canvas.drawText(tempStr, tempX, heroTop + 205f * s, textPaint)
+
         val pill = RectF(rx, heroTop + 48f * s, w - m - 36f * s, heroTop + 114f * s)
         drawCard(canvas, pill, 14f * s, Color.rgb(235, 235, 235), 2f * s)
 
